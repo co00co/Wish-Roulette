@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruleta de regals</title>
+<style>
+  :root {
+    --night: #0b2a1c; --night2: #12402a; --ink: #2b2420; --muted: #7a6e66;
+    --red: #c62828; --red-dark: #8e1b1b; --gold: #d4a017; --gold-light: #f6d57a;
+    --card: #fffdf8; --line: #eadfcd; --snow: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.45;
+    color: var(--ink); min-height: 100vh;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(246,213,122,.18), transparent 60%),
+      linear-gradient(180deg, var(--night2), var(--night));
+    background-attachment: fixed;
+  }
+  #snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  main { position: relative; z-index: 1; max-width: 560px; margin: 0 auto; padding: 56px 16px 48px; }
+
+  /* Garlanda de llums */
+  .garland { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 3; pointer-events: none; }
+  .garland svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .garland .bulb { animation: twinkle 1.6s ease-in-out infinite alternate; }
+  @keyframes twinkle { from { opacity: 1; } to { opacity: .35; } }
+
+  h1 {
+    font-family: Georgia, "Times New Roman", serif; font-size: 1.9rem; margin: 0 0 6px;
+    color: var(--red-dark);
+  }
+  h1 .deco { font-size: 1.4rem; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .hidden { display: none !important; }
+
+  .panel {
+    background: var(--card); border-radius: 18px; padding: 24px 20px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35); border: 3px solid var(--gold);
+    position: relative;
+  }
+  .panel::before {
+    content: "🎄"; position: absolute; top: -26px; right: 18px; font-size: 2.6rem;
+    filter: drop-shadow(0 3px 4px rgba(0,0,0,.3));
+  }
+
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, textarea {
+    width: 100%; padding: 10px 12px; font: inherit; color: inherit;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  }
+  textarea { resize: vertical; min-height: 44px; }
+  input:focus, textarea:focus { outline: 2px solid var(--red); outline-offset: -1px; }
+  .field { margin-bottom: 12px; }
+  .gift {
+    background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--red);
+    border-radius: 12px; padding: 14px; margin-bottom: 12px; position: relative;
+  }
+  .gift:nth-child(even) { border-left-color: #2e7d32; }
+  .gift-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .gift-head strong { font-size: .95rem; }
+  .gift-head strong::before { content: "🎁 "; }
+  .row { display: grid; grid-template-columns: 1fr 120px; gap: 8px; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); padding: 10px 14px;
+  }
+  button.primary {
+    background: linear-gradient(180deg, #d63434, var(--red)); border: 2px solid var(--gold);
+    color: #fff; font-weight: 600; box-shadow: 0 3px 0 var(--red-dark);
+  }
+  button.primary:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 var(--red-dark); }
+  button.link { border: none; background: none; color: var(--muted); padding: 4px; font-size: .85rem; }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .error { color: #b91c1c; font-size: .9rem; margin-top: 8px; }
+  .notice {
+    background: #fdf3d8; border: 1px solid var(--gold); border-radius: 10px;
+    padding: 12px 14px; font-size: .9rem; margin-top: 16px;
+  }
+  #share-box .actions { margin-top: 10px; }
+
+  /* Mode girar, sobre el fons nocturn */
+  #spin h1 { color: var(--gold-light); text-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  #spin .sub { color: #d7e7dc; }
+  #spin .result .sub { color: var(--muted); }
+
+  /* Ruleta */
+  .wheel-wrap { position: relative; width: min(88vw, 420px); aspect-ratio: 1; margin: 8px auto 24px; }
+  .disc {
+    position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+    box-shadow: 0 0 0 4px rgba(246,213,122,.25), 0 10px 40px rgba(0,0,0,.5);
+  }
+  .wheel-wrap canvas {
+    width: 100%; height: 100%; display: block; will-change: transform;
+  }
+  .pointer {
+    position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
+    width: 0; height: 0; border-left: 17px solid transparent; border-right: 17px solid transparent;
+    border-top: 34px solid var(--gold-light); z-index: 2; filter: drop-shadow(0 3px 3px rgba(0,0,0,.45));
+  }
+  .hub {
+    position: absolute; top: 50%; left: 50%; width: 20%; aspect-ratio: 1; transform: translate(-50%, -50%);
+    background: radial-gradient(circle, #fff 0%, #fdf3d8 100%); border-radius: 50%;
+    border: 4px solid var(--gold); z-index: 2; display: grid; place-items: center;
+    color: var(--gold); font-size: clamp(1.6rem, 7vw, 2.4rem); line-height: 1;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  }
+  #spin-btn { display: block; margin: 0 auto; font-size: 1.2rem; padding: 12px 44px; }
+  .result {
+    background: var(--card); border: 3px solid var(--gold); border-radius: 16px;
+    padding: 20px 18px; margin-top: 24px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.4);
+  }
+  .result .emoji { font-size: 2.4rem; line-height: 1; }
+  .result .label { color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; margin-top: 6px; }
+  .result h2 { font-family: Georgia, serif; margin: 6px 0 8px; font-size: 1.6rem; color: var(--red-dark); }
+  .result p { margin: 6px 0; }
+  .result a { color: var(--red); font-weight: 600; }
+  .center { text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="snow" aria-hidden="true"></canvas>
+<div class="garland" id="garland" aria-hidden="true"></div>
+<main>
+
+  <!-- Mode crear -->
+  <section id="create" class="panel hidden">
+    <h1>Ruleta de regals <span class="deco">⭐</span></h1>
+    <p class="sub">Escriu de 2 a 6 regals que t'agradaria rebre. Qui te'n faci un girarà la ruleta i sabrà quin ha de comprar, i tu no ho sabràs fins que l'obris.</p>
+
+    <div class="field">
+      <label for="to-name">El teu nom (el veurà qui faci el regal) *</label>
+      <input id="to-name" maxlength="40" placeholder="Ex.: Maria">
+    </div>
+
+    <div id="gifts"></div>
+
+    <div class="actions">
+      <button id="add-gift" type="button">+ Afegeix un regal</button>
+    </div>
+    <div class="actions">
+      <button id="make-link" class="primary" type="button">Crea l'enllaç</button>
+    </div>
+    <div id="create-error" class="error hidden"></div>
+
+    <div id="share-box" class="notice hidden">
+      <strong>Enllaç a punt!</strong> Envia'l a qui t'ha de fer el regal.
+      <input id="share-url" readonly style="margin-top:8px">
+      <div class="actions">
+        <button id="copy-btn" type="button">Copia</button>
+        <button id="share-btn" type="button" class="hidden">Comparteix…</button>
+      </div>
+      <p style="margin:10px 0 0">No l'obris tu: si gires la ruleta, sabràs quin regal et tocarà.</p>
+    </div>
+  </section>
+
+  <!-- Mode girar -->
+  <section id="spin" class="hidden">
+    <h1 id="spin-title" class="center">Ruleta de regals</h1>
+    <p id="spin-sub" class="sub center">Hi ha diversos regals amagats. Gira la ruleta per descobrir quin has de fer.</p>
+    <div class="wheel-wrap">
+      <div class="pointer"></div>
+      <div class="disc"><canvas id="wheel" width="840" height="840"></canvas></div>
+      <div class="hub">★</div>
+    </div>
+    <button id="spin-btn" class="primary" type="button">Gira!</button>
+    <div id="result" class="result hidden">
+      <div class="emoji">🎁</div>
+      <div class="label" id="r-label">Has de regalar</div>
+      <h2 id="r-name"></h2>
+      <p id="r-price"></p>
+      <p id="r-notes"></p>
+      <p id="r-link"></p>
+      <p class="sub" id="r-shh" style="margin:12px 0 0">Shhh! No li diguis què li ha tocat.</p>
+    </div>
+  </section>
+
+  <!-- Error -->
+  <section id="bad" class="panel hidden center">
+    <h1>Aquest enllaç no funciona</h1>
+    <p class="sub">Pot ser que s'hagi copiat incomplet. Demana'l de nou a qui te l'ha enviat.</p>
+    <p><a href="#" id="new-link">Crea la teva pròpia ruleta</a></p>
+  </section>
+
+</main>
+<script>
+(() => {
+  const MIN = 2, MAX = 6;
+  const COLORS = ['#c62828', '#2e7d32', '#b8860b', '#8e1b1b', '#1b5e3a', '#a06a00'];
+  const BULBS = ['#fff3b0', '#ff5252', '#69f0ae', '#ffd740', '#82b1ff'];
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Codificació a l'URL (JSON -> UTF-8 -> base64url) ----------
+  function encode(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    let bin = '';
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function decode(str) {
+    let b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  function validData(d) {
+    return d && d.v === 1 && Array.isArray(d.g) && d.g.length >= MIN && d.g.length <= MAX &&
+      d.g.every((g) => g && typeof g.n === 'string' && g.n.trim());
+  }
+  function safeUrl(u) {
+    if (!u) return null;
+    try {
+      const url = new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u);
+      return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : null;
+    } catch { return null; }
+  }
+
+  // ---------- Mode crear ----------
+  function giftRow() {
+    const el = document.createElement('div');
+    el.className = 'gift';
+    el.innerHTML = `
+      <div class="gift-head"><strong></strong><button type="button" class="link rm">Treu</button></div>
+      <div class="field"><input class="g-name" maxlength="40" placeholder="Què t'agradaria? (obligatori)"></div>
+      <div class="row field">
+        <input class="g-url" type="url" placeholder="Enllaç a la botiga (opcional)">
+        <input class="g-price" maxlength="20" placeholder="Preu aprox.">
+      </div>
+      <textarea class="g-notes" maxlength="140" rows="1" placeholder="Notes: talla, color, model… (opcional)"></textarea>`;
+    el.querySelector('.rm').addEventListener('click', () => { el.remove(); refreshRows(); });
+    return el;
+  }
+  function refreshRows() {
+    const rows = [...$('gifts').children];
+    rows.forEach((r, i) => {
+      r.querySelector('strong').textContent = 'Regal ' + (i + 1);
+      r.querySelector('.rm').classList.toggle('hidden', rows.length <= MIN);
+    });
+    $('add-gift').disabled = rows.length >= MAX;
+  }
+  function initCreate() {
+    $('create').classList.remove('hidden');
+    for (let i = 0; i < 3; i++) $('gifts').appendChild(giftRow());
+    refreshRows();
+    $('add-gift').addEventListener('click', () => {
+      if ($('gifts').children.length < MAX) { $('gifts').appendChild(giftRow()); refreshRows(); }
+    });
+    $('make-link').addEventListener('click', makeLink);
+    $('copy-btn').addEventListener('click', async () => {
+      const url = $('share-url').value;
+      try { await navigator.clipboard.writeText(url); }
+      catch { $('share-url').select(); document.execCommand('copy'); }
+      $('copy-btn').textContent = 'Copiat ✓';
+      setTimeout(() => { $('copy-btn').textContent = 'Copia'; }, 1800);
+    });
+    if (navigator.share) {
+      $('share-btn').classList.remove('hidden');
+      $('share-btn').addEventListener('click', () => {
+        navigator.share({ title: 'Ruleta de regals', text: 'Gira la ruleta per saber quin regal em faràs 🎁', url: $('share-url').value }).catch(() => {});
+      });
+    }
+  }
+  function makeLink() {
+    const err = $('create-error');
+    err.classList.add('hidden');
+    const gifts = [];
+    let badUrl = false;
+    for (const r of $('gifts').children) {
+      const n = r.querySelector('.g-name').value.trim();
+      const uRaw = r.querySelector('.g-url').value.trim();
+      const p = r.querySelector('.g-price').value.trim();
+      const d = r.querySelector('.g-notes').value.trim();
+      if (!n) continue;
+      const g = { n };
+      if (uRaw) { const u = safeUrl(uRaw); if (!u) badUrl = true; else g.u = u; }
+      if (p) g.p = p;
+      if (d) g.d = d;
+      gifts.push(g);
+    }
+    if (gifts.length < MIN) return showErr(`Cal posar com a mínim ${MIN} regals.`);
+    if (badUrl) return showErr('Algun enllaç de botiga no és vàlid.');
+    const data = { v: 1, g: gifts };
+    const to = $('to-name').value.trim();
+    if (!to) { $('to-name').focus(); return showErr('Escriu el teu nom, perquè qui et faci el regal sàpiga de qui és la ruleta.'); }
+    data.t = to;
+    const url = location.href.split('#')[0] + '#' + encode(data);
+    $('share-url').value = url;
+    $('share-box').classList.remove('hidden');
+    $('share-box').scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    function showErr(msg) { err.textContent = msg; err.classList.remove('hidden'); }
+  }
+
+  // ---------- Mode girar ----------
+  function drawWheel(canvas, gifts, reveal = -1) {
+    const ctx = canvas.getContext('2d');
+    const size = canvas.width, r = size / 2, n = gifts.length, seg = 2 * Math.PI / n;
+    const R = r - 38; // radi dels sectors; la resta és la vora daurada
+    ctx.clearRect(0, 0, size, size);
+
+    // Vora daurada
+    const rim = ctx.createRadialGradient(r, r, R, r, r, r);
+    rim.addColorStop(0, '#8a6508'); rim.addColorStop(0.45, '#f6d57a'); rim.addColorStop(1, '#a87d0c');
+    ctx.beginPath(); ctx.arc(r, r, r, 0, 2 * Math.PI); ctx.fillStyle = rim; ctx.fill();
+
+    gifts.forEach((g, i) => {
+      ctx.beginPath();
+      ctx.moveTo(r, r);
+      ctx.arc(r, r, R, i * seg, (i + 1) * seg);
+      ctx.closePath();
+      ctx.fillStyle = COLORS[i % COLORS.length];
+      ctx.fill();
+      if (reveal >= 0 && i !== reveal) { ctx.fillStyle = 'rgba(40,30,25,.55)'; ctx.fill(); }
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.stroke();
+
+      // Text radial, llegible des de fora cap al centre
+      ctx.save();
+      ctx.translate(r, r);
+      ctx.rotate((i + 0.5) * seg);
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff';
+      // Només es mostra el nom del regal que ha tocat; la resta, "?"
+      const shown = i === reveal;
+      let label = !shown ? '?' : (g.n.length > 18 ? g.n.slice(0, 17) + '…' : g.n);
+      let fs = !shown ? 64 : (n <= 3 ? 46 : 40);
+      ctx.font = `600 ${fs}px system-ui, sans-serif`;
+      const maxW = R * 0.66;
+      while (ctx.measureText(label).width > maxW && fs > 22) {
+        fs -= 2; ctx.font = `600 ${fs}px system-ui, sans-serif`;
+      }
+      ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 6;
+      if (shown) ctx.fillText(label, R - 30, 0);
+      else { // "?" dret, amb la part de dalt cap a la vora
+        ctx.translate(R * 0.6, 0); ctx.rotate(Math.PI / 2);
+        ctx.textAlign = 'center'; ctx.fillText(label, 0, 0);
+      }
+      ctx.restore();
+    });
+
+    // Bombetes a la vora
+    const nb = 24;
+    for (let b = 0; b < nb; b++) {
+      const a = (b / nb) * 2 * Math.PI;
+      const x = r + Math.cos(a) * (r - 19), y = r + Math.sin(a) * (r - 19);
+      ctx.save();
+      ctx.shadowColor = BULBS[b % BULBS.length]; ctx.shadowBlur = 18;
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, 2 * Math.PI);
+      ctx.fillStyle = BULBS[b % BULBS.length]; ctx.fill();
+      ctx.restore();
+    }
+  }
+  function randomIndex(n) {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return a[0] % n;
+  }
+  // Angle (graus) que deixa el centre del sector k sota la fletxa (a dalt = 270°)
+  function angleFor(k, n, turns, jitter) {
+    const seg = 360 / n;
+    const base = (270 - (k + 0.5) * seg + 360 * 10) % 360;
+    return turns * 360 + base + jitter * seg;
+  }
+  function showResult(g) {
+    $('r-name').textContent = g.n;
+    $('r-price').textContent = g.p ? 'Preu aproximat: ' + g.p : '';
+    $('r-notes').textContent = g.d || '';
+    const link = $('r-link');
+    link.textContent = '';
+    const u = safeUrl(g.u);
+    if (u) {
+      const a = document.createElement('a');
+      a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.textContent = 'On el pots trobar →';
+      link.appendChild(a);
+    }
+    $('result').classList.remove('hidden');
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function initSpin(data, hash) {
+    $('spin').classList.remove('hidden');
+    if (data.t) {
+      $('spin-title').textContent = `La ruleta de regals de ${data.t}`;
+      document.title = `Ruleta de regals de ${data.t}`;
+      $('r-label').textContent = `Regal per a ${data.t}`;
+      $('r-shh').textContent = `Shhh! No li diguis res a ${data.t}: ha de ser una sorpresa.`;
+    }
+    const canvas = $('wheel');
+    drawWheel(canvas, data.g);
+    const key = 'ruleta-regals:' + hash;
+    const stored = localStorage.getItem(key);
+    if (stored !== null && data.g[+stored]) {
+      const k = +stored;
+      canvas.style.transform = `rotate(${angleFor(k, data.g.length, 0, 0)}deg)`;
+      drawWheel(canvas, data.g, k);
+      $('spin-btn').classList.add('hidden');
+      $('spin-sub').textContent = 'Ja has girat la ruleta. Aquest és el teu regal:';
+      showResult(data.g[k]);
+      return;
+    }
+    $('spin-btn').addEventListener('click', () => {
+      $('spin-btn').disabled = true;
+      const k = randomIndex(data.g.length);
+      localStorage.setItem(key, String(k));
+      const jitter = (Math.random() - 0.5) * 0.7; // queda dins del sector
+      const turns = 5 + randomIndex(3);
+      const target = angleFor(k, data.g.length, turns, jitter);
+      const DURATION = 5500, t0 = performance.now();
+      // Animació amb JS: el final (i el resultat) no depèn de cap esdeveniment CSS
+      function frame(now) {
+        const p = Math.min(1, (now - t0) / DURATION);
+        const eased = 1 - Math.pow(1 - p, 4); // frena progressivament
+        canvas.style.transform = `rotate(${target * eased}deg)`;
+        if (p < 1) { requestAnimationFrame(frame); return; }
+        $('spin-btn').classList.add('hidden');
+        $('spin-sub').textContent = 'Ja tens el teu regal!';
+        drawWheel(canvas, data.g, k);
+        showResult(data.g[k]);
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ---------- Decoració nadalenca ----------
+  function initGarland() {
+    const w = Math.max(window.innerWidth, 320), n = Math.round(w / 46);
+    const sag = 14, step = w / n;
+    let path = `M 0 4`;
+    let bulbs = '';
+    for (let i = 0; i < n; i++) {
+      const x0 = i * step, x1 = x0 + step, xm = x0 + step / 2;
+      path += ` Q ${xm} ${4 + sag * 2} ${x1} 4`;
+      const c = BULBS[i % BULBS.length];
+      const by = 4 + sag; // punt més baix de cada arc
+      bulbs += `<g class="bulb" style="animation-delay:${(i % 4) * 0.4}s">
+        <rect x="${xm - 3}" y="${by - 2}" width="6" height="5" rx="1" fill="#555"/>
+        <ellipse cx="${xm}" cy="${by + 10}" rx="6" ry="9" fill="${c}" style="filter:drop-shadow(0 0 6px ${c})"/></g>`;
+    }
+    $('garland').innerHTML = `<svg viewBox="0 0 ${w} 44" preserveAspectRatio="none">
+      <path d="${path}" stroke="#1f3b2a" stroke-width="2.5" fill="none"/>${bulbs}</svg>`;
+  }
+  function initSnow() {
+    const c = $('snow'), ctx = c.getContext('2d');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let W, H, flakes;
+    function resize() {
+      const dpr = window.devicePixelRatio || 1;
+      W = window.innerWidth; H = window.innerHeight;
+      c.width = W * dpr; c.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = Math.round(Math.min(120, W * H / 9000));
+      flakes = Array.from({ length: count }, () => ({
+        x: Math.random() * W, y: Math.random() * H,
+        r: 1 + Math.random() * 2.6, s: 0.3 + Math.random() * 0.9,
+        d: Math.random() * Math.PI * 2, o: 0.5 + Math.random() * 0.5,
+      }));
+    }
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      for (const f of flakes) {
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 2 * Math.PI);
+        ctx.fillStyle = `rgba(255,255,255,${f.o})`; ctx.fill();
+      }
+    }
+    function tick() {
+      for (const f of flakes) {
+        f.d += 0.01; f.y += f.s; f.x += Math.sin(f.d) * 0.4;
+        if (f.y > H + 5) { f.y = -5; f.x = Math.random() * W; }
+      }
+      draw();
+      requestAnimationFrame(tick);
+    }
+    resize();
+    window.addEventListener('resize', () => { resize(); initGarland(); if (reduce) draw(); });
+    if (reduce) draw(); else requestAnimationFrame(tick);
+  }
+  initGarland();
+  initSnow();
+
+  // ---------- Inici ----------
+  const hash = location.hash.slice(1);
+  if (!hash) { initCreate(); return; }
+  let data = null;
+  try { data = decode(hash); } catch { /* enllaç malmès */ }
+  if (validData(data)) initSpin(data, hash);
+  else {
+    $('bad').classList.remove('hidden');
+    $('new-link').addEventListener('click', (e) => {
+      e.preventDefault(); location.hash = ''; location.reload();
+    });
+  }
+  window.addEventListener('hashchange', () => location.reload());
+})();
+</script>
+</body>
+</html>
