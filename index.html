@@ -1,4 +1,13 @@
 <!DOCTYPE html>
+<!--
+  Ruleta de regals
+  Copyright (C) 2026 Cartocat
+
+  Aquest programa és programari lliure: el podeu redistribuir i/o modificar
+  sota els termes de la GNU Affero General Public License publicada per la
+  Free Software Foundation, versió 3 o (a la vostra elecció) qualsevol
+  versió posterior. Vegeu el fitxer LICENSE.
+-->
 <html lang="ca">
 <head>
 <meta charset="utf-8">
@@ -47,7 +56,7 @@
   }
 
   label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
-  input, textarea {
+  input, textarea, select {
     width: 100%; padding: 10px 12px; font: inherit; color: inherit;
     border: 1px solid var(--line); border-radius: 8px; background: #fff;
   }
@@ -141,6 +150,10 @@
     <div class="actions">
       <button id="add-gift" type="button">+ Afegeix un regal</button>
     </div>
+    <div class="field" style="margin-top:16px">
+      <label for="spins">Quantes vegades pot girar la ruleta qui et fa el regal?</label>
+      <select id="spins"></select>
+    </div>
     <div class="actions">
       <button id="make-link" class="primary" type="button">Crea l'enllaç</button>
     </div>
@@ -167,15 +180,22 @@
       <div class="hub">★</div>
     </div>
     <button id="spin-btn" class="primary" type="button">Gira!</button>
-    <div id="result" class="result hidden">
-      <div class="emoji">🎁</div>
-      <div class="label" id="r-label">Has de regalar</div>
-      <h2 id="r-name"></h2>
-      <p id="r-price"></p>
-      <p id="r-notes"></p>
-      <p id="r-link"></p>
-      <p class="sub" id="r-shh" style="margin:12px 0 0">Shhh! No li diguis què li ha tocat.</p>
+    <div id="results"></div>
+    <div id="choice" class="actions hidden" style="justify-content:center;margin-top:16px">
+      <button id="keep-btn" class="primary" type="button">Em quedo aquest ✓</button>
+      <button id="again-btn" type="button">Torna a girar</button>
     </div>
+    <p id="r-shh" class="sub center hidden" style="margin-top:16px">Shhh! No li diguis què li ha tocat.</p>
+    <template id="result-tpl">
+      <div class="result">
+        <div class="emoji">🎁</div>
+        <div class="label r-label">Has de regalar</div>
+        <h2 class="r-name"></h2>
+        <p class="r-price"></p>
+        <p class="r-notes"></p>
+        <p class="r-link"></p>
+      </div>
+    </template>
   </section>
 
   <!-- Error -->
@@ -209,8 +229,11 @@
   }
   function validData(d) {
     return d && d.v === 1 && Array.isArray(d.g) && d.g.length >= MIN && d.g.length <= MAX &&
-      d.g.every((g) => g && typeof g.n === 'string' && g.n.trim());
+      d.g.every((g) => g && typeof g.n === 'string' && g.n.trim()) &&
+      (d.s === undefined || (Number.isInteger(d.s) && d.s >= 1 && d.s < d.g.length));
   }
+  // Nombre de tirades (els enllaços antics no en porten: 1)
+  const spinsOf = (d) => d.s || 1;
   function safeUrl(u) {
     if (!u) return null;
     try {
@@ -241,6 +264,17 @@
       r.querySelector('.rm').classList.toggle('hidden', rows.length <= MIN);
     });
     $('add-gift').disabled = rows.length >= MAX;
+    // Tirades possibles: d'1 fins a una menys que regals (l'última sempre té almenys 2 opcions)
+    const sel = $('spins'), prev = +sel.value || 1;
+    sel.innerHTML = '';
+    for (let s = 1; s < rows.length; s++) {
+      const o = document.createElement('option');
+      o.value = s;
+      o.textContent = s === 1 ? '1 vegada (no pot tornar a girar)'
+        : `${s} vegades (pot tornar a girar ${s - 1} ${s === 2 ? 'cop' : 'cops'} si el regal no li va bé)`;
+      sel.appendChild(o);
+    }
+    sel.value = Math.min(prev, rows.length - 1);
   }
   function initCreate() {
     $('create').classList.remove('hidden');
@@ -283,7 +317,10 @@
     }
     if (gifts.length < MIN) return showErr(`Cal posar com a mínim ${MIN} regals.`);
     if (badUrl) return showErr('Algun enllaç de botiga no és vàlid.');
+    const spins = +$('spins').value || 1;
+    if (spins >= gifts.length) return showErr(`Amb ${spins} tirades calen com a mínim ${spins + 1} regals omplerts.`);
     const data = { v: 1, g: gifts };
+    if (spins > 1) data.s = spins;
     const to = $('to-name').value.trim();
     if (!to) { $('to-name').focus(); return showErr('Escriu el teu nom, perquè qui et faci el regal sàpiga de qui és la ruleta.'); }
     data.t = to;
@@ -296,7 +333,8 @@
   }
 
   // ---------- Mode girar ----------
-  function drawWheel(canvas, gifts, reveal = -1) {
+  // shown: sectors que mostren el nom; lit: sectors il·luminats (la resta s'enfosqueix; null = cap)
+  function drawWheel(canvas, gifts, shown = [], lit = null) {
     const ctx = canvas.getContext('2d');
     const size = canvas.width, r = size / 2, n = gifts.length, seg = 2 * Math.PI / n;
     const R = r - 38; // radi dels sectors; la resta és la vora daurada
@@ -314,7 +352,7 @@
       ctx.closePath();
       ctx.fillStyle = COLORS[i % COLORS.length];
       ctx.fill();
-      if (reveal >= 0 && i !== reveal) { ctx.fillStyle = 'rgba(40,30,25,.55)'; ctx.fill(); }
+      if (lit && !lit.includes(i)) { ctx.fillStyle = 'rgba(40,30,25,.55)'; ctx.fill(); }
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.stroke();
 
       // Text radial, llegible des de fora cap al centre
@@ -323,17 +361,17 @@
       ctx.rotate((i + 0.5) * seg);
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fff';
-      // Només es mostra el nom del regal que ha tocat; la resta, "?"
-      const shown = i === reveal;
-      let label = !shown ? '?' : (g.n.length > 18 ? g.n.slice(0, 17) + '…' : g.n);
-      let fs = !shown ? 64 : (n <= 3 ? 46 : 40);
+      // Només es mostra el nom dels regals que han tocat; la resta, "?"
+      const isShown = shown.includes(i);
+      let label = !isShown ? '?' : (g.n.length > 18 ? g.n.slice(0, 17) + '…' : g.n);
+      let fs = !isShown ? 64 : (n <= 3 ? 46 : 40);
       ctx.font = `600 ${fs}px system-ui, sans-serif`;
       const maxW = R * 0.66;
       while (ctx.measureText(label).width > maxW && fs > 22) {
         fs -= 2; ctx.font = `600 ${fs}px system-ui, sans-serif`;
       }
       ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 6;
-      if (shown) ctx.fillText(label, R - 30, 0);
+      if (isShown) ctx.fillText(label, R - 30, 0);
       else { // "?" dret, amb la part de dalt cap a la vora
         ctx.translate(R * 0.6, 0); ctx.rotate(Math.PI / 2);
         ctx.textAlign = 'center'; ctx.fillText(label, 0, 0);
@@ -364,64 +402,122 @@
     const base = (270 - (k + 0.5) * seg + 360 * 10) % 360;
     return turns * 360 + base + jitter * seg;
   }
-  function showResult(g) {
-    $('r-name').textContent = g.n;
-    $('r-price').textContent = g.p ? 'Preu aproximat: ' + g.p : '';
-    $('r-notes').textContent = g.d || '';
-    const link = $('r-link');
-    link.textContent = '';
+  function showResult(g, label, note) {
+    const card = $('result-tpl').content.firstElementChild.cloneNode(true);
+    card.querySelector('.r-label').textContent = label;
+    card.querySelector('.r-name').textContent = g.n;
+    card.querySelector('.r-price').textContent = g.p ? 'Preu aproximat: ' + g.p : '';
+    card.querySelector('.r-notes').textContent = g.d || '';
     const u = safeUrl(g.u);
     if (u) {
       const a = document.createElement('a');
       a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer';
       a.textContent = 'On el pots trobar →';
-      link.appendChild(a);
+      card.querySelector('.r-link').appendChild(a);
     }
-    $('result').classList.remove('hidden');
-    $('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (note) {
+      const p = document.createElement('p');
+      p.className = 'sub'; p.textContent = note;
+      card.appendChild(p);
+    }
+    $('results').replaceChildren(card); // només es mostra el regal actual
+    return card;
+  }
+  // Estat desat: { w: [tirades, l'última és l'actual], ok: s'ha acceptat }
+  // Formats antics: un número o una llista
+  function loadState(key, n) {
+    let raw;
+    try { raw = JSON.parse(localStorage.getItem(key)); } catch { raw = null; }
+    if (raw === null || raw === undefined) return { w: [], ok: false };
+    let w = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.w) ? raw.w : [raw]);
+    w = w.filter((k, i) => Number.isInteger(k) && k >= 0 && k < n && w.indexOf(k) === i);
+    return { w, ok: !!(raw && raw.ok) };
   }
   function initSpin(data, hash) {
     $('spin').classList.remove('hidden');
+    const gifts = data.g, n = gifts.length, total = spinsOf(data);
+    const label = data.t ? `Regal per a ${data.t}` : 'Has de regalar';
     if (data.t) {
       $('spin-title').textContent = `La ruleta de regals de ${data.t}`;
       document.title = `Ruleta de regals de ${data.t}`;
-      $('r-label').textContent = `Regal per a ${data.t}`;
       $('r-shh').textContent = `Shhh! No li diguis res a ${data.t}: ha de ser una sorpresa.`;
     }
-    const canvas = $('wheel');
-    drawWheel(canvas, data.g);
+    const canvas = $('wheel'), btn = $('spin-btn');
     const key = 'ruleta-regals:' + hash;
-    const stored = localStorage.getItem(key);
-    if (stored !== null && data.g[+stored]) {
-      const k = +stored;
-      canvas.style.transform = `rotate(${angleFor(k, data.g.length, 0, 0)}deg)`;
-      drawWheel(canvas, data.g, k);
-      $('spin-btn').classList.add('hidden');
-      $('spin-sub').textContent = 'Ja has girat la ruleta. Aquest és el teu regal:';
-      showResult(data.g[k]);
-      return;
+    const st = loadState(key, n);
+    const won = st.w.slice(0, total);
+    let accepted = st.ok && won.length > 0;
+    const save = () => localStorage.setItem(key, JSON.stringify({ w: won, ok: accepted }));
+    const remaining = () => gifts.map((_, i) => i).filter((i) => !won.includes(i));
+    const left = () => total - won.length;
+    const finished = () => accepted || left() === 0;
+    const current = () => won[won.length - 1];
+    const leftText = (l) => l === 1 ? 'Et queda 1 tirada' : `Et queden ${l} tirades`;
+    let angle = 0;
+
+    function setRotation(a) { angle = a; canvas.style.transform = `rotate(${a}deg)`; }
+    function render() {
+      $('choice').classList.add('hidden');
+      if (won.length === 0) {
+        btn.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Gira!';
+        $('spin-sub').textContent = 'Hi ha diversos regals amagats. Gira la ruleta per descobrir quin has de fer.' +
+          (total > 1 ? ` Si no et va bé, la pots tornar a girar fins a ${total - 1} ${total === 2 ? 'cop' : 'cops'}.` : '');
+        return;
+      }
+      btn.classList.add('hidden');
+      if (finished()) {
+        $('spin-sub').textContent = 'Ja tens el teu regal!';
+        showResult(gifts[current()], label);
+        $('r-shh').classList.remove('hidden');
+      } else {
+        $('spin-sub').textContent = `Si aquest regal no et va bé, pots tornar a girar. ${leftText(left())}.`;
+        showResult(gifts[current()], label, `${leftText(left())}. Si tornes a girar, aquest regal ja no podrà sortir.`);
+        $('again-btn').textContent = `Torna a girar (${left()})`;
+        $('choice').classList.remove('hidden');
+      }
     }
-    $('spin-btn').addEventListener('click', () => {
-      $('spin-btn').disabled = true;
-      const k = randomIndex(data.g.length);
-      localStorage.setItem(key, String(k));
+
+    // Estat inicial (pot ser que ja s'hagi girat abans en aquest navegador)
+    if (won.length) {
+      setRotation(angleFor(current(), n, 0, 0));
+      drawWheel(canvas, gifts, won, [current()]);
+    } else drawWheel(canvas, gifts);
+    render();
+
+    function spin() {
+      if (finished() && won.length) return;
+      btn.disabled = true;
+      $('choice').classList.add('hidden');
+      const pool = remaining();
+      const k = pool[randomIndex(pool.length)];
+      if (won.length) drawWheel(canvas, gifts, won, pool); // els rebutjats, enfosquits
+      won.push(k);
+      if (left() === 0) accepted = true; // última tirada: aquest és el regal
+      save();
       const jitter = (Math.random() - 0.5) * 0.7; // queda dins del sector
       const turns = 5 + randomIndex(3);
-      const target = angleFor(k, data.g.length, turns, jitter);
+      const start = angle;
+      const target = (Math.floor(start / 360) + 1) * 360 + angleFor(k, n, turns, jitter);
       const DURATION = 5500, t0 = performance.now();
       // Animació amb JS: el final (i el resultat) no depèn de cap esdeveniment CSS
       function frame(now) {
         const p = Math.min(1, (now - t0) / DURATION);
         const eased = 1 - Math.pow(1 - p, 4); // frena progressivament
-        canvas.style.transform = `rotate(${target * eased}deg)`;
+        setRotation(start + (target - start) * eased);
         if (p < 1) { requestAnimationFrame(frame); return; }
-        $('spin-btn').classList.add('hidden');
-        $('spin-sub').textContent = 'Ja tens el teu regal!';
-        drawWheel(canvas, data.g, k);
-        showResult(data.g[k]);
+        drawWheel(canvas, gifts, won, [k]);
+        render();
+        $('results').scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
       requestAnimationFrame(frame);
+    }
+    btn.addEventListener('click', spin);
+    $('again-btn').addEventListener('click', () => {
+      $('results').replaceChildren();
+      canvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      spin();
     });
+    $('keep-btn').addEventListener('click', () => { accepted = true; save(); render(); });
   }
 
   // ---------- Decoració nadalenca ----------
